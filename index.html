@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>Block Blaster</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  h1 {
+    font-size: 2.5em;
+    margin-bottom: 10px;
+    background: linear-gradient(90deg, #ff006e, #fb5607, #ffbe0b, #8338ec, #3a86ff);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: shine 3s linear infinite;
+    letter-spacing: 3px;
+  }
+  @keyframes shine { to { background-position: 200% center; } }
+  .info { display: flex; gap: 30px; margin-bottom: 15px; font-size: 1.1em; }
+  .info span { color: #ffbe0b; font-weight: bold; }
+  canvas {
+    border: 3px solid rgba(255,255,255,0.3);
+    border-radius: 10px;
+    background: rgba(0,0,0,0.4);
+    box-shadow: 0 0 40px rgba(131, 56, 236, 0.5);
+  }
+  .controls { margin-top: 15px; opacity: 0.8; font-size: 0.9em; }
+  .overlay {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0,0,0,0.85); padding: 30px 50px;
+    border-radius: 15px; border: 2px solid #ffbe0b;
+    text-align: center; display: none; z-index: 10;
+  }
+  .overlay h2 { font-size: 2em; margin-bottom: 15px; color: #ffbe0b; }
+  .overlay p { margin-bottom: 20px; }
+  button {
+    background: linear-gradient(90deg, #ff006e, #8338ec);
+    color: #fff; border: none; padding: 12px 30px;
+    font-size: 1em; border-radius: 8px; cursor: pointer;
+    font-weight: bold; letter-spacing: 1px; transition: transform 0.2s;
+  }
+  button:hover { transform: scale(1.05); }
+</style>
+</head>
+<body>
+  <h1>BLOCK BLASTER</h1>
+  <div class="info">
+    คะแนน: <span id="score">0</span>
+    เลเวล: <span id="level">1</span>
+    ชีวิต: <span id="lives">3</span>
+  </div>
+  <canvas id="game" width="800" height="500"></canvas>
+  <div class="controls">เลื่อนเมาส์เพื่อควบคุมแพดเดิล • คลิกเพื่อเริ่ม / ยิงลูกบอล</div>
+  <div class="overlay" id="overlay">
+    <h2 id="overlayTitle">พร้อมเล่น?</h2>
+    <p id="overlayText">คลิกเพื่อเริ่มเกม!</p>
+    <button onclick="startGame()">เริ่มเกม</button>
+  </div>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+let score = 0, level = 1, lives = 3;
+let gameState = 'start';
+let particles = [];
+const paddle = { x: W/2 - 60, y: H - 30, w: 120, h: 14, speed: 8 };
+const ball = { x: W/2, y: H - 50, r: 8, dx: 5, dy: -5, stuck: true };
+const blockCols = 10;
+const blockW = 72, blockH = 25, blockPad = 5;
+const blockOffsetTop = 60, blockOffsetLeft = 15;
+let blocks = [];
+const colors = ['#ff006e', '#fb5607', '#ffbe0b', '#8338ec', '#3a86ff'];
+
+function initBlocks() {
+  blocks = [];
+  const rows = Math.min(5 + Math.floor((level-1)/2), 8);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < blockCols; c++) {
+      blocks.push({
+        x: blockOffsetLeft + c * (blockW + blockPad),
+        y: blockOffsetTop + r * (blockH + blockPad),
+        w: blockW, h: blockH,
+        color: colors[r % colors.length],
+        alive: true, hits: r < 1 ? 2 : 1
+      });
+    }
+  }
+}
+function resetBall() {
+  ball.x = paddle.x + paddle.w/2;
+  ball.y = paddle.y - ball.r - 2;
+  const baseSpeed = 5 + (level - 1) * 0.5;
+  ball.dx = baseSpeed * (Math.random() > 0.5 ? 1 : -1);
+  ball.dy = -baseSpeed;
+  ball.stuck = true;
+}
+function createParticles(x, y, color) {
+  for (let i = 0; i < 12; i++) {
+    particles.push({ x, y, dx: (Math.random()-0.5)*6, dy: (Math.random()-0.5)*6, life: 30, color });
+  }
+}
+function updateParticles() {
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => { p.x += p.dx; p.y += p.dy; p.dy += 0.2; p.life--; });
+}
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = p.life / 30;
+    ctx.fillRect(p.x, p.y, 4, 4);
+  });
+  ctx.globalAlpha = 1;
+}
+function drawPaddle() {
+  const grad = ctx.createLinearGradient(paddle.x, paddle.y, paddle.x, paddle.y + paddle.h);
+  grad.addColorStop(0, '#ffbe0b'); grad.addColorStop(1, '#fb5607');
+  ctx.fillStyle = grad; ctx.shadowBlur = 15; ctx.shadowColor = '#fb5607';
+  roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6); ctx.fill();
+  ctx.shadowBlur = 0;
+}
+function drawBall() {
+  const grad = ctx.createRadialGradient(ball.x - 2, ball.y - 2, 1, ball.x, ball.y, ball.r);
+  grad.addColorStop(0, '#fff'); grad.addColorStop(1, '#3a86ff');
+  ctx.fillStyle = grad; ctx.shadowBlur = 20; ctx.shadowColor = '#3a86ff';
+  ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+}
+function drawBlocks() {
+  blocks.forEach(b => {
+    if (!b.alive) return;
+    ctx.fillStyle = b.color; ctx.shadowBlur = 8; ctx.shadowColor = b.color;
+    roundRect(b.x, b.y, b.w, b.h, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillRect(b.x + 3, b.y + 3, b.w - 6, 3);
+    if (b.hits > 1) {
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(b.hits, b.x + b.w/2, b.y + b.h/2 + 4);
+    }
+  });
+  ctx.shadowBlur = 0;
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function update() {
+  if (gameState !== 'playing') return;
+  if (ball.stuck) { ball.x = paddle.x + paddle.w/2; ball.y = paddle.y - ball.r - 2; return; }
+  ball.x += ball.dx; ball.y += ball.dy;
+  if (ball.x - ball.r < 0 || ball.x + ball.r > W) ball.dx *= -1;
+  if (ball.y - ball.r < 0) ball.dy *= -1;
+  if (ball.y - ball.r > H) {
+    lives--; document.getElementById('lives').textContent = lives;
+    if (lives <= 0) { gameState = 'gameover'; showOverlay('เกมโอเวอร์!', `คะแนนสุดท้าย: ${score}`, 'เริ่มใหม่'); }
+    else { resetBall(); }
+    return;
+  }
+  if (ball.y + ball.r > paddle.y && ball.y - ball.r < paddle.y + paddle.h &&
+      ball.x > paddle.x && ball.x < paddle.x + paddle.w) {
+    ball.dy = -Math.abs(ball.dy);
+    const hit = (ball.x - (paddle.x + paddle.w/2)) / (paddle.w/2);
+    ball.dx = hit * 7;
+  }
+  for (let b of blocks) {
+    if (!b.alive) continue;
+    if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+        ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+      b.hits--;
+      if (b.hits <= 0) {
+        b.alive = false; score += 10 * level;
+        document.getElementById('score').textContent = score;
+        createParticles(b.x + b.w/2, b.y + b.h/2, b.color);
+      }
+      const prevX = ball.x - ball.dx;
+      if (prevX + ball.r <= b.x || prevX - ball.r >= b.x + b.w) ball.dx *= -1;
+      else ball.dy *= -1;
+      break;
+    }
+  }
+  if (blocks.every(b => !b.alive)) {
+    level++; document.getElementById('level').textContent = level;
+    initBlocks(); resetBall();
+  }
+}
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  for (let i = 0; i < 30; i++) {
+    const x = (i * 73 + Date.now() * 0.02) % W;
+    const y = (i * 131) % H;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  drawBlocks(); drawPaddle(); drawBall(); drawParticles();
+}
+function loop() { update(); updateParticles(); draw(); requestAnimationFrame(loop); }
+function showOverlay(title, text, btnText = 'เริ่มเกม') {
+  const o = document.getElementById('overlay');
+  document.getElementById('overlayTitle').textContent = title;
+  document.getElementById('overlayText').textContent = text;
+  o.querySelector('button').textContent = btnText;
+  o.style.display = 'block';
+}
+function startGame() {
+  document.getElementById('overlay').style.display = 'none';
+  score = 0; level = 1; lives = 3;
+  document.getElementById('score').textContent = 0;
+  document.getElementById('level').textContent = 1;
+  document.getElementById('lives').textContent = 3;
+  initBlocks(); resetBall(); gameState = 'playing';
+}
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (W / rect.width);
+  paddle.x = Math.max(0, Math.min(W - paddle.w, mx - paddle.w/2));
+});
+canvas.addEventListener('click', () => {
+  if (gameState === 'playing' && ball.stuck) ball.stuck = false;
+  else if (gameState !== 'playing') startGame();
+});
+document.addEventListener('keydown', e => {
+  if (gameState === 'playing') {
+    if (e.key === 'ArrowLeft') paddle.x = Math.max(0, paddle.x - paddle.speed * 3);
+    if (e.key === 'ArrowRight') paddle.x = Math.min(W - paddle.w, paddle.x + paddle.speed * 3);
+    if (e.key === ' ' && ball.stuck) ball.stuck = false;
+  }
+});
+showOverlay('พร้อมเล่น?', 'คลิกแพดเดิลเพื่อเริ่ม และคลิกเพื่อยิงลูกบอล!');
+initBlocks(); resetBall(); loop();
+</script>
+</body>
+</html>
